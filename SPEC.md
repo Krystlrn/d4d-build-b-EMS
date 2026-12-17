@@ -1,113 +1,85 @@
-# Build B specification: EMS · Vascular Weather
+# Coverage map: weather mapping (experimental direction)
 
 ## Overview
 
-The Display is a living diagram of the vascular system for the Madison College EMT program: branching arteries and veins joined by capillaries, with yellow blood cells flowing from artery to vein. Live weather for Madison, WI changes how the body responds. Cold narrows the vessels and heat dilates them, cloud cover lays a silver hatch over the network, wind shears it sideways, and UV adds overhead glare. Together the four inputs set one agitation level that drives the heart rate and blood flow. Two hero effects change the vessels themselves: Soften blurs them under cloud, and Glow lights them in sunlight.
+An alternate direction for the Display, separate from Build B (Vascular Weather) and not a change to it. Drive-time rings spread across a dark diamond plate (tread plate) from ten response stations. Red and yellow show where coverage overlaps, EMS Blue shows the gaps, and calls appear as pulsing diamonds while a lit route travels along the plate's channels to reach them. It runs as one continuous piece with no scene changes.
 
-The Display is a Planar SLE65 65-inch commercial panel mounted portrait at 2160 × 3840 (Ultra HD). Reference frames are designed at 1080 × 1920 and exported at 2×, and `sketch.js` draws at the full 2160 × 3840. One Mac mini (M4) runs the Display and the touchscreen, each in its own full-screen browser window.
+Live weather for Madison, WI changes the piece in two ways. **Precipitation is the core link: wet or snowy roads make drive times longer, so coverage shrinks.** The other four inputs change the light, colour and movement.
 
-[Figma project file](https://www.figma.com/design/GtbedTdfOreeGXvOriJLDq/D4D-Build-B?node-id=0-1&t=yJ43IGbEMUjVHDKi-1)
+The prototype is one HTML file with WebGL2 shaders (`coverage-map-live-weather.html`). It is built landscape (16:9). Sizes are in screen heights, so it scales to any resolution, but the station layout needs re-laying for the portrait 2160 × 3840 Display.
 
 ## Inputs
 
-All five inputs come from one Open-Meteo request for Madison, WI (43.07°N, 89.40°W), polled every 15 minutes. Values outside the design range hold at the nearest end.
+All five inputs come from one Open-Meteo request for Madison, WI (43.07°N, 89.40°W), polled every 15 minutes. Values outside the design range hold at the nearest end, and every value eases toward a new reading over about 4 seconds.
 
-| Input | Open-Meteo variable | Unit | Range you design for | How often it updates |
+| **Input** | **Open-Meteo variable** | **Unit** | **Range you design for** | **How often it updates** |
 |---|---|---|---|---|
 | Temperature | `temperature_2m` | °F (`temperature_unit=fahrenheit`) | 0 to 96 | Every 15 minutes |
+| Precipitation | `precipitation` | inches over the 15-minute interval, scaled to in/h (`precipitation_unit=inch`) | 0 to 0.25 in/h | Every 15 minutes |
 | Cloud cover | `cloud_cover` | % | 0 to 100 | Every 15 minutes |
 | Wind speed | `wind_speed_10m` | mph (`wind_speed_unit=mph`) | 0 to 45 | Every 15 minutes |
-| Wind gusts | `wind_gusts_10m` | mph (`wind_speed_unit=mph`) | 0 to 70 | Every 15 minutes |
+| Wind gusts | `wind_gusts_10m` | mph; the piece uses gusts minus wind speed | 0 to 25 above wind speed | Every 15 minutes |
 | UV index | `uv_index` | index (WHO scale) | 0 to 11 | Every 15 minutes; the value itself changes hourly |
+
+Precipitation is the total of rain, showers and snow (as melted water), so one value covers rain and snow.
 
 Request:
 
 ```
-https://api.open-meteo.com/v1/forecast?latitude=43.073051&longitude=-89.40123&current=temperature_2m,cloud_cover,wind_speed_10m,wind_gusts_10m,uv_index&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FChicago
+https://api.open-meteo.com/v1/forecast?latitude=43.073051&longitude=-89.40123&current=temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_gusts_10m,uv_index&hourly=uv_index&forecast_days=1&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago
 ```
 
-Open-Meteo's current conditions come from 15-minute model data, and `uv_index` is its hourly UV variable ([Open-Meteo GFS docs](https://open-meteo.com/en/docs/gfs-api)). Use `uv_index`, not a daily maximum, so Glow can follow the sun through the day and fade at night.
-
-Weather data comes from Open-Meteo. Credit line: "Weather data by Open-Meteo.com", linked to https://open-meteo.com/, shown on the Display in small type in the bottom corner. The Display reference frame (Input Studies page) sets it as "Weather data by Open-Meteo.com (CC BY 4.0)". It needs to be readable from the 15 ft viewing distance on the plan view.
+The hourly `uv_index` is a fallback: if `current.uv_index` is missing, use the hourly value for the current hour. Credit line "Weather data by Open-Meteo.com", linked to https://open-meteo.com/, in small type in a corner of the Display.
 
 ## Mapping table
 
-Every behavior scales smoothly between the ends of its range; nothing accumulates, and the plate always shows the current weather. Pixel sizes are on the 900 × 1600 prototype canvas. Multiply them by 2.4 on the 2160 × 3840 build canvas (for example, the 680 px cloud patch radius becomes 1632 px).
-
-| Input | Range in | What changes | Range out | Over a whole day |
+| **Input** | **Range in** | **What changes** | **Range out** | **Over a whole day** |
 |---|---|---|---|---|
-| Temperature | 0 to 96°F | Vessel width | 50% to 155% of normal width (98% at 61°F) | Vessels narrow overnight and widen through the afternoon. |
-| Temperature | 0 to 96°F | Vessel color | #003ec3 blue at 0°F, #601e96 violet at about 64°F, #c30d00 red at 96°F; mixes toward #ff2814 above 83°F | Color warms from blue toward violet or red as the day heats up. |
-| Temperature | 0 to 96°F | Capillary brightness | 8% to 50% opacity | Capillaries brighten in the afternoon heat. |
-| Cloud cover | 0 to 100% | Silver hatch patch size | No patches below 12%; 60 to 680 px radius from 12% to 100% | Patches drift slowly all the time; size follows each reading. |
-| Cloud cover | 0 to 100% | Hatch line weight and opacity | Lines 0.8 to 4 px, spacing 34 to 22 px, opacity 14% to 52%; single lines below 30%, diamonds at 30% and up | Hatch thickens and thins as clouds come and go. |
-| Wind speed | 0 to 45 mph | Sideways shear of the vessels | 0 to 58 px on the finest vessels, 0 to 10 px on the main trunks | Network leans more in windy afternoons, settles when calm. |
-| Wind speed | 0 to 45 mph | Wind streaks across the plate | 0 to 150 streaks, 60 to 300 px long | Streaks appear and vanish with the wind. |
-| Wind gusts | 0 to 70 mph | Gust surge on shear and streak speed | 1× to 1.9×, in waves that come faster as gusts rise | Bursts only during gusty hours. |
-| UV index | 0 to 11 | Light shafts from the top | 0 to 9 shafts | None at night; peaks around midday. |
-| UV index | 0 to 11 | Falling light flecks | 0 to 340 flecks | None at night; peaks around midday. |
-| UV index | 0 to 11 | Overhead glare | 8% to 50% opacity | Rises through the morning, fades by sunset. |
-| UV index | 0 to 11 | Capillary flush toward burn red #ff5c70 | 0% to 65% mix | Capillaries redden around midday on sunny days. |
-| Agitation (from all four inputs) | 0 to 1 | Heart rate | 58 to 150 bpm | Pulse slows at night, quickens in heat, wind or strong sun. |
-| Agitation (from all four inputs) | 0 to 1 | Blood cells and flow speed | 90 to 520 cells, moving 35 to 265 px per second | Flow is calmest at night, busiest on extreme afternoons. |
-| Hero effect: Soften (cloud cover) | 0 to 100% | Vessel edge blur | 0 to 8 px | Crisp on clear days, soft when overcast; eases over about 10 minutes. |
-| Hero effect: Glow (UV index) | 0 to 11 | Halo around the vessels, in each vessel's own color | 0 to 24 px wide, 0% to 60% opacity | Grows toward midday, fades out at sunset; eases over about 10 minutes. |
+| Precipitation | 0 to 0.25 in/h | Drive times (spacing of the coverage rings) | 100% to 150% of dry drive time | Rings tighten and warm coverage shrinks back toward the stations while it rains or snows, then recovers when it stops. |
+| Precipitation | 0 to 0.25 in/h | Route travel speed | 100% to 67% | Responding units visibly take longer during storms. |
+| Precipitation | 0 to 0.25 in/h | Wet plate | Highlight sharpness 20 to 48, highlight strength 100% to 175%, channel glow 3.5% to 10%, steel 25% darker | The plate looks wet and glossy in rain and snow. |
+| Temperature | 0 to 96°F | Warm colours of the coverage | At 0°F: ems-blue/300 #7ca2ec and ems-blue/100 #d2e2ff; from 50°F up: red/400 #db604f and yellow/300 #faeb7d | EMS Blue on winter nights, red and yellow on summer afternoons. |
+| Temperature (extremes) | Below 14°F or above 86°F (full at 0°F and 96°F) | How often calls appear | Every 3–8 s to every 1.9–5 s | More calls on the coldest and hottest days. |
+| Wind speed | 0 to 45 mph | Contour ripple and drift (west to east) | Ripple 1% to 3.5% of screen height; drift speed 1× to 4× | Contours wander and slide more on windy afternoons, settle when calm. |
+| Wind gusts | 0 to 25 mph above wind speed | Ring flicker | 0% to 25% | Shimmer only during gusty hours. |
+| Cloud cover | 0 to 100% | Key light on the plate | Highlight sharpness 20 to 6, strength 100% to 41% | Bright glints on clear days, flat light when overcast. |
+| Cloud cover | 0 to 100% | Cloud shadows drifting with the wind | 0% to 35% darker | Soft shadows pass over the plate as clouds come and go. |
+| UV index | 0 to 11 | Sunlight on the plate's ridges | Strength 40% to 130%; colour ems-blue/200 #aac6f9 (cool) to yellow/50 #fffcdf (warm) | Strong warm glints around midday, none at night. |
+| UV index | 0 to 11 | Overall brightness | 78% to 100% | The piece dims after sunset. |
 
-Hero effects: Soften and Glow (last two rows). They change the vessels only and do not change agitation.
-
-Agitation combines the four inputs, each first scaled to 0–1 across its design range (t = temperature, c = cloud cover, w = wind speed, u = UV index):
-
-```
-a = 1 - (1 - 0.92t²)(1 - 0.8c)(1 - 0.95w)(1 - 0.88u²)
-```
-
-The strongest input dominates: any one input at its extreme pushes agitation near 1. At the Madison baseline (64°F, 10% cloud, 3 mph wind, UV 1), agitation is about 0.35 and the pulse about 90 bpm. Temperature scales in two straight segments: t = 0 at 0°F, 0.46 at 61°F and 1 at 96°F.
+Not driven by weather: ring speed and spacing, plate cell size (1/36 of screen height), ridge shape, station layout, and a maximum of 3 calls at once.
 
 ## Tokens
 
-Colors come from the Program Colors frame on the System page, which gives each color a 50 to 950 scale. The vessel-only colors and the plate background come from the prototype, and the touchscreen colors come from the screens on the Touchscreen page. The Figma file has no variables yet, so the names below are proposed and need creating in Figma to match. `app.css` still holds only the template token `--color-display-bg: #111111`; replace it with these.
+Colours come from the Program Colors frame on the System page, except the plate background, which is the Build B Display background. Names follow the Build B Tokens section; the Figma file has no variables yet, so these need creating to match. Glow in the build adds colours together, so overlaps can read brighter than the token value.
 
-| Figma variable | CSS token in app.css | Value | Used for |
+| **Figma variable** | **CSS token in app.css** | **Value** | **Used for** |
 |---|---|---|---|
-| color/ems-blue/500 | --color-ems-blue-500 | #003ec3 | Vessels at 0°F |
-| color/red/500 | --color-red-500 | #c30d00 | Vessels at 96°F |
-| color/yellow/400 | --color-yellow-400 | #f8e006 | Blood cells in arteries, UV glare, shafts and flecks; touchscreen eyebrow line and band labels |
-| color/aluminum/500 | --color-aluminum-500 | #bfb6af | Blood cells returning through the veins |
-| color/vessel/violet | --color-vessel-violet | #601e96 | Vessels at about 64°F |
-| color/vessel/hot | --color-vessel-hot | #ff2814 | Vessels above 83°F |
-| color/vessel/burn | --color-vessel-burn | #ff5c70 | Capillary flush at high UV |
-| color/plate/background | --color-plate-background | #07080c | Display background |
-| color/aluminum/950 | --color-aluminum-950 | #272320 | Touchscreen background |
-| color/aluminum/900 | --color-aluminum-900 | #3a3531 | Touchscreen cards and control panels |
-| color/aluminum/800 | --color-aluminum-800 | #5a5450 | "Back to live weather" button outline |
-| color/aluminum/700 | --color-aluminum-700 | #7c7570 | Slider track |
-| color/aluminum/400 | --color-aluminum-400 | #cec7c2 | Touchscreen secondary text and icons |
-| color/aluminum/50 | --color-aluminum-50 | #f5f3f2 | Touchscreen title, values and button text |
-| color/ems-blue/300 | --color-ems-blue-300 | #7ca2ec | Slider fill and thumb outline, selected preset outline, "On the Display" chip |
-| color/ems-blue/950 | --color-ems-blue-950 | #00124c | Text on the "On the Display" chip |
-| color/white | --color-white | #ffffff | Slider thumb |
-| font/display | --font-display | Roboto Condensed, ExtraBold and Regular | Display titles and the credit line |
-| font/body | --font-body | Roboto, Regular, Medium and Bold | Touchscreen text |
+| color/plate/background | --color-plate-background | #07080c | Display background (shared with Build B) |
+| color/ems-blue/400 | --color-ems-blue-400 | #4475d9 | Gaps in coverage (cool end of the rings) |
+| color/red/400 | --color-red-400 | #db604f | Overlapping coverage and call markers, 50°F and up |
+| color/yellow/300 | --color-yellow-300 | #faeb7d | Station cores, routes and the strongest coverage, 50°F and up |
+| color/ems-blue/300 | --color-ems-blue-300 | #7ca2ec | Takes the place of red/400 at 0°F; blends between 0 and 50°F |
+| color/ems-blue/100 | --color-ems-blue-100 | #d2e2ff | Takes the place of yellow/300 at 0°F; blends between 0 and 50°F |
+| color/aluminum/700 | --color-aluminum-700 | #7c7570 | Diamond plate steel and ridges, drawn at about 13% brightness |
+| color/aluminum/200 | --color-aluminum-200 | #e7e4e1 | Highlights on the ridges |
+| color/ems-blue/200 | --color-ems-blue-200 | #aac6f9 | Sunlight at UV 0 (cool); readout text and the Open-Meteo credit |
+| color/yellow/50 | --color-yellow-50 | #fffcdf | Sunlight at UV 11 (warm) |
+| color/aluminum/50 | --color-aluminum-50 | #f5f3f2 | Place name in the readout |
 
-The other steps of each Program Color are on the System page (for example, ems-blue/200 is #aac6f9). Add them as `color/<name>/<step>` if the build needs them.
+## Demo weather
 
-## Touchscreen
+Keys 1 to 5 set demo weather so the piece can be shown without a network connection; 0 returns to live weather.
 
-The touchscreen is an Elo 2702L 27-inch landscape display (1920 × 1080) beside the Display. Its screens are on the Touchscreen page, designed at 3840 × 2160 (2×). Every screen shares a header: "Emergency Medical Technician · Madison College", the title "Vascular Weather", a one-line status, the time and "Madison, WI". Sliders and presets override the live inputs so visitors can see how weather changes the body. Band names on the cards (for example, "Mild to warm") come from the steps on the Mapping page.
+| **Preset** | **Temperature** | **Precipitation** | **Cloud** | **Wind / gusts** | **UV** |
+|---|---|---|---|---|---|
+| Clear summer noon | 84°F | 0 in/h | 10% | 5 / 9 mph | 8 |
+| Rain | 57°F | 0.20 in/h | 95% | 14 / 24 mph | 1 |
+| Heavy snow | 21°F | 0.12 in/h | 100% | 16 / 28 mph | 0.5 |
+| Windy, overcast | 46°F | 0 in/h | 85% | 31 / 50 mph | 2 |
+| Bitter cold night | −10°F | 0 in/h | 5% | 9 / 16 mph | 0 |
 
-| Screen | Control | Mapping row it drives |
-|---|---|---|
-| Live weather (default) | Readout cards for temperature, cloud cover, wind speed / gusts and UV index, each with its current value and band name | None (display only) |
-| Live weather | "Try the weather" button opens Try the weather | None (navigation) |
-| Try the weather | Temperature slider, 0 to 95°F | Vessel width, vessel color, capillary brightness; agitation |
-| Try the weather | Cloud cover slider, 0 to 100% | Hatch patch size, hatch line weight and opacity, Soften; agitation |
-| Try the weather | Wind speed / gusts slider, 0 to 40+ mph, showing speed and gust together (for example, 18 / 29 mph) | Sideways shear, wind streaks, gust surge; agitation |
-| Try the weather | UV index slider, 0 to 11+ | Light shafts, light flecks, glare, capillary flush, Glow; agitation |
-| Weather presets | Four preset cards. Tapping one sets every input and marks the card "On the Display": Calm (68°F, 10%, 2 / 3 mph, UV 3), Wisco Winter (5°F, 85%, 14 / 22 mph, UV 1), Wisco Summer (88°F, 20%, 8 / 13 mph, UV 9), Storm (72°F, 100%, 42 / 67 mph, UV 0) | All rows; agitation |
-| Try the weather and Weather presets | "Back to live weather" button. The touchscreen also returns to live weather after 2 minutes without a touch. | All rows (hands control back to Open-Meteo) |
+## Open items
 
-Try the weather has two layouts in Figma, horizontal sliders and vertical sliders. Build one of them.
-
-The Open-Meteo credit is on the Display, not the touchscreen.
-
-Reference frames and screen exports go in `design/` as PNG. The Display reference frame is on the Input Studies page; the touchscreen screens are on the Touchscreen page.
+- Re-lay the ten stations for the portrait 2160 × 3840 Display.
+- Decide whether the touchscreen's sliders and presets should drive this piece too; precipitation would need its own slider.
